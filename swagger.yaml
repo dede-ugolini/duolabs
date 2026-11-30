@@ -389,6 +389,9 @@ components:
           description: Only returned by GET /courses/{id}
           items:
             $ref: "#/components/schemas/Unit"
+        lesson_count:
+          type: integer
+          description: Number of lessons; only filled by GET /courses
 
     Enrollment:
       type: object

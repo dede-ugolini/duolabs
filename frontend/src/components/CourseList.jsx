@@ -1,4 +1,5 @@
 function CourseCard({ course, enrolled, isAdmin, onPlay, onEnroll, onDelete }) {
+  const lessons = course.lesson_count ?? 0;
   return (
     <div className="bg-gray-950 border border-gray-800/80 rounded-xl p-5 flex flex-col justify-between hover:border-gray-700 transition">
       <div>
@@ -15,9 +16,21 @@ function CourseCard({ course, enrolled, isAdmin, onPlay, onEnroll, onDelete }) {
       </div>
 
       <div className="flex items-center justify-between pt-3 border-t border-gray-900">
-        <span className="text-xs text-gray-500 capitalize">Dificuldade: {course.difficulty}</span>
+        <span className="text-xs text-gray-500">
+          <span className="capitalize">Dificuldade: {course.difficulty}</span>
+          {' · '}
+          {lessons === 1 ? '1 lição' : `${lessons} lições`}
+        </span>
         <div className="flex gap-2">
-          {enrolled ? (
+          {enrolled && lessons === 0 ? (
+            <button
+              disabled
+              title="Este curso ainda não tem lições."
+              className="bg-gray-800 text-gray-500 text-xs px-3 py-1.5 rounded-lg font-semibold cursor-not-allowed"
+            >
+              Sem lições
+            </button>
+          ) : enrolled ? (
             <button
               onClick={() => onPlay(course)}
               className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3 py-1.5 rounded-lg font-semibold transition"

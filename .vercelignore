@@ -1,0 +1,9 @@
+duolabs.db
+*.db
+frontend/node_modules
+frontend/dist
+.git
+.env*
+.vercel
+*_test.go
+main.go

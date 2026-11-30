@@ -148,3 +148,82 @@ func TestUpgradeSampleCourses_ReplacesLegacyContent(t *testing.T) {
 		}
 	}
 }
+
+func TestSampleCourses_AtLeastTenWithUniqueTitles(t *testing.T) {
+	courses := sampleCourses()
+	if len(courses) < 10 {
+		t.Fatalf("got %d sample courses, want at least 10", len(courses))
+	}
+	titles := map[string]bool{}
+	for _, c := range courses {
+		if titles[c.Title] {
+			t.Errorf("duplicated sample title %q", c.Title)
+		}
+		titles[c.Title] = true
+		if !c.Difficulty.Valid() || c.Xp <= 0 || c.Category == "" || c.Description == "" {
+			t.Errorf("%s: incomplete metadata", c.Title)
+		}
+	}
+	for _, title := range originalTitles {
+		if !titles[title] {
+			t.Errorf("original title %q is no longer a sample course", title)
+		}
+	}
+}
+
+func countCourses(t *testing.T, db *gorm.DB) int64 {
+	t.Helper()
+	var n int64
+	if err := db.Model(&model.Course{}).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestRun_SeedsEmptyDatabaseOnce(t *testing.T) {
+	db := upgradeTestDB(t)
+	for run := 0; run < 2; run++ {
+		if err := Run(db); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := countCourses(t, db), int64(len(sampleCourses())); got != want {
+			t.Fatalf("run %d: %d courses, want %d", run, got, want)
+		}
+	}
+}
+
+func TestRun_AddsNewSamplesToExistingDatabase(t *testing.T) {
+	db := upgradeTestDB(t)
+	// A database seeded by the old version: the admin kept Go Fundamentals,
+	// deleted the other two original samples and created a course.
+	for _, title := range []string{"Go Fundamentals", "testes"} {
+		c := model.Course{Title: title, Difficulty: model.Beginner, Xp: 500}
+		if err := db.Create(&c).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Run(db); err != nil {
+		t.Fatal(err)
+	}
+	want := int64(2 + len(sampleCourses()) - len(originalTitles))
+	if got := countCourses(t, db); got != want {
+		t.Fatalf("%d courses, want %d", got, want)
+	}
+	var python int64
+	db.Model(&model.Course{}).Where("title = ?", "Python para Análise de Dados").Count(&python)
+	if python != 0 {
+		t.Fatal("an original sample the admin deleted must not be recreated")
+	}
+
+	// The admin deletes one of the new samples: it stays deleted.
+	newTitle := sampleCourses()[len(sampleCourses())-1].Title
+	if err := db.Where("title = ?", newTitle).Delete(&model.Course{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(db); err != nil {
+		t.Fatal(err)
+	}
+	if got := countCourses(t, db); got != want-1 {
+		t.Fatalf("after delete: %d courses, want %d", got, want-1)
+	}
+}

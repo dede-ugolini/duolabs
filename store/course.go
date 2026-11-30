@@ -25,8 +25,31 @@ func NewSQLiteCourseStore(db *gorm.DB) *SQLiteCourseStore {
 
 func (s *SQLiteCourseStore) FindAll() ([]model.Course, error) {
 	var courses []model.Course
-	err := s.db.Order("created_at desc").Find(&courses).Error
-	return courses, err
+	if err := s.db.Order("created_at desc").Find(&courses).Error; err != nil {
+		return nil, err
+	}
+	var counts []struct {
+		CourseID uint
+		Total    int64
+	}
+	err := s.db.Table("lessons").
+		Select("units.course_id AS course_id, COUNT(*) AS total").
+		Joins("JOIN tasks ON tasks.id = lessons.task_id AND tasks.deleted_at IS NULL").
+		Joins("JOIN units ON units.id = tasks.unit_id AND units.deleted_at IS NULL").
+		Where("lessons.deleted_at IS NULL").
+		Group("units.course_id").
+		Scan(&counts).Error
+	if err != nil {
+		return nil, err
+	}
+	byCourse := make(map[uint]int64, len(counts))
+	for _, c := range counts {
+		byCourse[c.CourseID] = c.Total
+	}
+	for i := range courses {
+		courses[i].LessonCount = byCourse[courses[i].ID]
+	}
+	return courses, nil
 }
 
 func (s *SQLiteCourseStore) FindByID(id int) (model.Course, error) {

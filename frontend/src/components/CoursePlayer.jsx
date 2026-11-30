@@ -25,7 +25,7 @@ function shuffle(items) {
 const primaryButton =
   'bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-6 py-2 rounded-lg text-sm transition';
 
-export default function CoursePlayer({ token, course, onClose, onProgressChange }) {
+export default function CoursePlayer({ token, course, onClose, onProgressChange, onSessionExpired }) {
   const [lessons, setLessons] = useState([]);
   const [completed, setCompleted] = useState(() => new Set());
   const [loading, setLoading] = useState(true);
@@ -56,7 +56,8 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange 
         setIndex(first >= 0 ? first : 0);
         setDone(flat.length > 0 && first < 0);
       } catch (err) {
-        if (active) setLoadError(err.message);
+        if (!active || onSessionExpired?.(err)) return;
+        setLoadError(err.message);
       } finally {
         if (active) setLoading(false);
       }
@@ -94,6 +95,7 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange 
         setResult('wrong');
       }
     } catch (err) {
+      if (onSessionExpired?.(err)) return;
       setMessage(err.status === 403 ? 'Matricule-se neste curso para responder.' : err.message);
     } finally {
       setSubmitting(false);

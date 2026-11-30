@@ -251,25 +251,91 @@ func sampleCourses() []model.Course {
 				),
 			},
 		},
+		courseSQL(),
+		courseGit(),
+		courseHTTP(),
+		courseJavaScript(),
+		courseReact(),
+		courseDocker(),
+		courseLinux(),
+		courseAlgorithms(),
 	}
 }
 
-// Run seeds the sample courses into an empty database.
+// seededCourse records the title of every sample course ever offered to this
+// database, so Run adds new sample courses to existing databases without
+// recreating the ones the admin deleted.
+type seededCourse struct {
+	Title string `gorm:"primaryKey"`
+}
+
+// originalTitles are the sample courses that shipped before seededCourse
+// existed. A database that already has courses but no seededCourse rows was
+// seeded with these, so they count as offered even if they are gone now.
+var originalTitles = []string{
+	"Go Fundamentals",
+	"Python para Análise de Dados",
+	"TypeScript Avançado",
+}
+
+// Run creates every sample course this database has not been offered yet
+// (all of them on an empty database). It is idempotent and runs in a
+// transaction.
 func Run(db *gorm.DB) error {
-	var count int64
-	if err := db.Model(&model.Course{}).Count(&count).Error; err != nil {
+	if err := db.AutoMigrate(&seededCourse{}); err != nil {
 		return err
 	}
-	if count > 0 {
-		return nil
-	}
-	for _, c := range sampleCourses() {
-		if err := db.Create(&c).Error; err != nil {
+	return db.Transaction(func(tx *gorm.DB) error {
+		var seeded, courses int64
+		if err := tx.Model(&seededCourse{}).Count(&seeded).Error; err != nil {
 			return err
 		}
-	}
-	log.Println("Database seeded with sample courses successfully!")
-	return nil
+		if err := tx.Model(&model.Course{}).Count(&courses).Error; err != nil {
+			return err
+		}
+		offered := map[string]bool{}
+		if seeded == 0 && courses > 0 {
+			for _, title := range originalTitles {
+				if err := tx.Create(&seededCourse{Title: title}).Error; err != nil {
+					return err
+				}
+			}
+		}
+		var titles []string
+		if err := tx.Model(&seededCourse{}).Pluck("title", &titles).Error; err != nil {
+			return err
+		}
+		for _, title := range titles {
+			offered[title] = true
+		}
+
+		created := 0
+		for _, c := range sampleCourses() {
+			if offered[c.Title] {
+				continue
+			}
+			// Claim the title first: if another instance is seeding at the
+			// same time (serverless cold starts), the primary key makes one
+			// of the transactions fail instead of creating the course twice.
+			if err := tx.Create(&seededCourse{Title: c.Title}).Error; err != nil {
+				return err
+			}
+			var existing int64
+			if err := tx.Model(&model.Course{}).Where("title = ?", c.Title).Count(&existing).Error; err != nil {
+				return err
+			}
+			if existing == 0 {
+				if err := tx.Create(&c).Error; err != nil {
+					return err
+				}
+				created++
+			}
+		}
+		if created > 0 {
+			log.Printf("Seeded %d sample course(s)", created)
+		}
+		return nil
+	})
 }
 
 // Upgrade brings databases seeded with the old one-question

@@ -9,7 +9,7 @@ import EnrollmentList from './components/EnrollmentList';
 import CoursePlayer from './components/CoursePlayer';
 import CourseEditor from './components/CourseEditor';
 
-const isNotAllowed = (err) => err.status === 401 || err.status === 403;
+const isForbidden = (err) => err.status === 403;
 
 export default function App() {
   const [token, setToken] = useState(loadToken);
@@ -60,6 +60,16 @@ export default function App() {
     setPlayingCourse(null);
   };
 
+  // A 401 means the stored token is no longer accepted (expired, signed with
+  // another secret, or from a reset database): send the user back to login
+  // instead of failing every action. Returns true when it handled the error.
+  const handleSessionExpired = (err) => {
+    if (err?.status !== 401) return false;
+    handleLogout();
+    alert('Sua sessão expirou. Faça login novamente.');
+    return true;
+  };
+
   // Returns true when the course was created, so the editor can clear itself.
   const handleCreateCourse = async (payload) => {
     try {
@@ -69,7 +79,8 @@ export default function App() {
       refreshCourses();
       return true;
     } catch (err) {
-      alert(isNotAllowed(err) ? 'Apenas administradores podem criar cursos' : err.message);
+      if (handleSessionExpired(err)) return false;
+      alert(isForbidden(err) ? 'Apenas administradores podem criar cursos' : err.message);
       return false;
     }
   };
@@ -80,7 +91,8 @@ export default function App() {
       await api.deleteCourse(token, id);
       refreshCourses();
     } catch (err) {
-      alert(isNotAllowed(err) ? 'Apenas administradores podem deletar cursos' : err.message);
+      if (handleSessionExpired(err)) return;
+      alert(isForbidden(err) ? 'Apenas administradores podem deletar cursos' : err.message);
     }
   };
 
@@ -90,6 +102,7 @@ export default function App() {
       alert('Matrícula realizada com sucesso!');
       refreshEnrollments();
     } catch (err) {
+      if (handleSessionExpired(err)) return;
       alert(err.status === 409 ? 'Você já está matriculado neste curso.' : err.message);
     }
   };
@@ -100,6 +113,7 @@ export default function App() {
       alert('Matrícula cancelada!');
       refreshEnrollments();
     } catch (err) {
+      if (handleSessionExpired(err)) return;
       alert(err.message);
     }
   };
@@ -145,6 +159,7 @@ export default function App() {
               course={playingCourse}
               onClose={() => setActiveTab('courses')}
               onProgressChange={refreshEnrollments}
+              onSessionExpired={handleSessionExpired}
             />
           )}
 
