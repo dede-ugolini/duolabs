@@ -1,6 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import * as api from './api';
 import { claimsFromToken, loadToken, saveToken, clearToken } from './auth';
+import { friendlyError } from './errors';
+import { navigate, routes, useHashRoute } from './router';
+import { useFeedback } from './components/Feedback';
 import AuthForm from './components/AuthForm';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
@@ -9,14 +12,37 @@ import EnrollmentList from './components/EnrollmentList';
 import CoursePlayer from './components/CoursePlayer';
 import CourseEditor from './components/CourseEditor';
 
-const isForbidden = (err) => err.status === 403;
+const panelButton = 'bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-6 py-2 rounded-lg text-sm transition';
+
+// Shown on #/curso/:id when the course is gone or the student is not
+// enrolled yet.
+function PlayGate({ title, message, actionLabel, onAction, busy }) {
+  return (
+    <div className="w-full py-12 text-center animate-fade-in">
+      <h2 className="text-xl font-bold text-white mb-2">{title}</h2>
+      <p className="text-sm text-gray-400 mb-6">{message}</p>
+      <div className="flex justify-center gap-3">
+        <button onClick={() => navigate(routes.courses)} className="px-6 py-2 rounded-lg text-sm font-semibold text-gray-300 bg-gray-800 hover:bg-gray-700 transition">
+          Voltar aos cursos
+        </button>
+        {onAction && (
+          <button onClick={onAction} disabled={busy} className={`${panelButton} disabled:opacity-60`}>
+            {busy ? 'Matriculando...' : actionLabel}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
+  const { toast, confirm } = useFeedback();
+  const route = useHashRoute();
   const [token, setToken] = useState(loadToken);
   const [courses, setCourses] = useState([]);
+  const [coursesStatus, setCoursesStatus] = useState('loading'); // 'loading' | 'ready' | 'error'
   const [enrollments, setEnrollments] = useState([]);
-  const [activeTab, setActiveTab] = useState('courses'); // 'courses', 'enrollments', 'createCourse', 'play'
-  const [playingCourse, setPlayingCourse] = useState(null);
+  const [enrollingId, setEnrollingId] = useState(null);
 
   // The claims only adapt the UI; the server is what enforces permissions.
   const claims = claimsFromToken(token);
@@ -25,39 +51,50 @@ export default function App() {
   const enrolledCourseIds = new Set(myEnrollments.map((en) => en.course_id));
   const visibleEnrollments = isAdmin ? enrollments : myEnrollments;
 
-  const refreshCourses = async () => {
+  const refreshCourses = useCallback(async () => {
+    setCoursesStatus((s) => (s === 'ready' ? s : 'loading'));
     try {
       const data = await api.listCourses();
       setCourses(Array.isArray(data) ? data : []);
-    } catch (err) {
-      console.error('Erro ao buscar cursos:', err);
+      setCoursesStatus('ready');
+    } catch {
+      setCoursesStatus('error');
     }
-  };
+  }, []);
 
-  const refreshEnrollments = async () => {
+  const refreshEnrollments = useCallback(async () => {
     try {
       const data = await api.listEnrollments();
       setEnrollments(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.error('Erro ao buscar matrículas:', err);
+      toast.error(friendlyError(err, 'Não foi possível carregar as matrículas.'));
     }
-  };
+  }, [toast]);
 
   useEffect(() => {
+    if (!token) return;
     refreshCourses();
     refreshEnrollments();
-  }, []);
+    // Runs on login; the refresh functions are stable.
+  }, [token, refreshCourses, refreshEnrollments]);
 
-  const handleLogin = (newToken) => {
+  const handleLogin = (newToken, { isNew } = {}) => {
     saveToken(newToken);
     setToken(newToken);
+    const name = claimsFromToken(newToken).name;
+    toast.success(isNew ? `Conta criada! Bem-vindo, ${name}.` : `Bem-vindo de volta, ${name}!`);
+  };
+
+  const logout = () => {
+    clearToken();
+    setToken('');
+    setEnrollments([]);
+    navigate(routes.courses);
   };
 
   const handleLogout = () => {
-    clearToken();
-    setToken('');
-    setActiveTab('courses');
-    setPlayingCourse(null);
+    logout();
+    toast.info('Você saiu da sua conta.');
   };
 
   // A 401 means the stored token is no longer accepted (expired, signed with
@@ -65,8 +102,8 @@ export default function App() {
   // instead of failing every action. Returns true when it handled the error.
   const handleSessionExpired = (err) => {
     if (err?.status !== 401) return false;
-    handleLogout();
-    alert('Sua sessão expirou. Faça login novamente.');
+    logout();
+    toast.error('Sua sessão expirou. Entre novamente.');
     return true;
   };
 
@@ -74,105 +111,150 @@ export default function App() {
   const handleCreateCourse = async (payload) => {
     try {
       await api.createCourse(token, payload);
-      alert('Curso criado com sucesso!');
-      setActiveTab('courses');
-      refreshCourses();
+      toast.success('Curso criado com sucesso!');
+      await refreshCourses();
+      navigate(routes.courses);
       return true;
     } catch (err) {
-      if (handleSessionExpired(err)) return false;
-      alert(isForbidden(err) ? 'Apenas administradores podem criar cursos' : err.message);
+      if (!handleSessionExpired(err)) toast.error(friendlyError(err, 'Não foi possível criar o curso.'));
       return false;
     }
   };
 
-  const handleDeleteCourse = async (id) => {
-    if (!confirm('Deseja realmente deletar este curso?')) return;
+  const handleDeleteCourse = async (course) => {
+    const ok = await confirm({
+      title: 'Excluir curso?',
+      message: `"${course.title}" sai do catálogo para todos os alunos.`,
+      confirmLabel: 'Excluir',
+      danger: true
+    });
+    if (!ok) return;
     try {
-      await api.deleteCourse(token, id);
+      await api.deleteCourse(token, course.ID);
+      toast.success('Curso excluído.');
       refreshCourses();
     } catch (err) {
-      if (handleSessionExpired(err)) return;
-      alert(isForbidden(err) ? 'Apenas administradores podem deletar cursos' : err.message);
+      if (!handleSessionExpired(err)) toast.error(friendlyError(err, 'Não foi possível excluir o curso.'));
     }
   };
 
-  const handleEnroll = async (courseId) => {
+  // Enrolls and goes straight into the course.
+  const handleEnroll = async (course) => {
+    setEnrollingId(course.ID);
     try {
-      await api.enroll(token, courseId);
-      alert('Matrícula realizada com sucesso!');
+      await api.enroll(token, course.ID);
+      await refreshEnrollments();
+      toast.success('Matrícula feita! Bom estudo.');
+      if (course.lesson_count !== 0) navigate(routes.play(course.ID));
+    } catch (err) {
+      if (err.status === 409) {
+        await refreshEnrollments();
+        navigate(routes.play(course.ID));
+      } else if (!handleSessionExpired(err)) {
+        toast.error(friendlyError(err, 'Não foi possível fazer a matrícula.'));
+      }
+    } finally {
+      setEnrollingId(null);
+    }
+  };
+
+  const handleUnenroll = async (enrollment) => {
+    const title = courses.find((c) => c.ID === enrollment.course_id)?.title ?? 'este curso';
+    const ok = await confirm({
+      title: 'Cancelar matrícula?',
+      message: `Você sai de "${title}". Seu progresso fica salvo caso volte a se matricular.`,
+      confirmLabel: 'Cancelar matrícula',
+      cancelLabel: 'Voltar',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await api.unenroll(token, enrollment.ID);
+      toast.success('Matrícula cancelada.');
       refreshEnrollments();
     } catch (err) {
-      if (handleSessionExpired(err)) return;
-      alert(err.status === 409 ? 'Você já está matriculado neste curso.' : err.message);
+      if (!handleSessionExpired(err)) toast.error(friendlyError(err, 'Não foi possível cancelar a matrícula.'));
     }
-  };
-
-  const handleUnenroll = async (enrollmentId) => {
-    try {
-      await api.unenroll(token, enrollmentId);
-      alert('Matrícula cancelada!');
-      refreshEnrollments();
-    } catch (err) {
-      if (handleSessionExpired(err)) return;
-      alert(err.message);
-    }
-  };
-
-  const handlePlay = (course) => {
-    setPlayingCourse(course);
-    setActiveTab('play');
   };
 
   if (!token) return <AuthForm onLogin={handleLogin} />;
 
+  const renderPlay = () => {
+    if (coursesStatus !== 'ready') {
+      return <p className="text-gray-400 text-sm py-12 text-center">Carregando curso...</p>;
+    }
+    const course = courses.find((c) => c.ID === route.courseId);
+    if (!course) {
+      return <PlayGate title="Curso não encontrado" message="Ele pode ter sido removido do catálogo." />;
+    }
+    if (!enrolledCourseIds.has(course.ID)) {
+      return (
+        <PlayGate
+          title={course.title}
+          message="Você ainda não está matriculado neste curso."
+          actionLabel="Matricular e começar"
+          busy={enrollingId === course.ID}
+          onAction={() => handleEnroll(course)}
+        />
+      );
+    }
+    return (
+      <CoursePlayer
+        key={course.ID}
+        token={token}
+        course={course}
+        onClose={() => navigate(routes.courses)}
+        onProgressChange={refreshEnrollments}
+        onSessionExpired={handleSessionExpired}
+      />
+    );
+  };
+
+  const activeTab = route.name === 'createCourse' && !isAdmin ? 'courses' : route.name;
+
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100 flex flex-col font-sans">
-      <Header isAdmin={isAdmin} onLogout={handleLogout} />
+      <Header isAdmin={isAdmin} name={claims.name} onLogout={handleLogout} />
 
       <div className="flex flex-1 max-w-7xl w-full mx-auto p-6 gap-6">
         <Sidebar
           isAdmin={isAdmin}
-          activeTab={activeTab}
-          onSelect={setActiveTab}
+          activeTab={activeTab === 'play' ? 'courses' : activeTab}
+          onSelect={(tab) => navigate(routes[tab])}
           enrollmentCount={visibleEnrollments.length}
         />
 
-        <div className="flex-1 min-w-0 bg-gray-900 border border-gray-800 rounded-2xl p-6 shadow-xl">
+        <main key={activeTab === 'play' ? `play-${route.courseId}` : activeTab} className="flex-1 min-w-0 bg-gray-900 border border-gray-800 rounded-2xl p-6 shadow-xl animate-fade-in">
           {activeTab === 'courses' && (
             <CourseList
               courses={courses}
+              status={coursesStatus}
               enrolledCourseIds={enrolledCourseIds}
+              enrollingId={enrollingId}
               isAdmin={isAdmin}
               onRefresh={refreshCourses}
-              onPlay={handlePlay}
+              onPlay={(course) => navigate(routes.play(course.ID))}
               onEnroll={handleEnroll}
               onDelete={handleDeleteCourse}
             />
           )}
 
-          {activeTab === 'createCourse' && isAdmin && <CourseEditor onSubmit={handleCreateCourse} />}
+          {activeTab === 'createCourse' && <CourseEditor onSubmit={handleCreateCourse} />}
 
-          {activeTab === 'play' && playingCourse && (
-            <CoursePlayer
-              key={playingCourse.ID}
-              token={token}
-              course={playingCourse}
-              onClose={() => setActiveTab('courses')}
-              onProgressChange={refreshEnrollments}
-              onSessionExpired={handleSessionExpired}
-            />
-          )}
+          {activeTab === 'play' && renderPlay()}
 
           {activeTab === 'enrollments' && (
             <EnrollmentList
               enrollments={visibleEnrollments}
               courses={courses}
               isAdmin={isAdmin}
+              currentUserId={claims.user_id}
               onRefresh={refreshEnrollments}
+              onContinue={(courseId) => navigate(routes.play(courseId))}
               onUnenroll={handleUnenroll}
             />
           )}
-        </div>
+        </main>
       </div>
     </div>
   );

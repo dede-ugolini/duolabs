@@ -9,7 +9,7 @@ const API_BASE =
   (import.meta.env.DEV ? 'http://localhost:8081' : '');
 
 // Error thrown for any non-2xx reply. `status` lets callers react to specific
-// codes (401/403 = not allowed, 409 = conflict...).
+// codes (401/403 = not allowed, 409 = conflict...); 0 means no connection.
 export class ApiError extends Error {
   constructor(message, status) {
     super(message);
@@ -34,11 +34,17 @@ async function request(path, { method = 'GET', token, body } = {}) {
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body)
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  } catch {
+    // fetch only rejects when the server could not be reached.
+    throw new ApiError('network error', 0);
+  }
   if (!res.ok) {
     throw new ApiError((await errorMessage(res)) || 'Erro na requisição', res.status);
   }

@@ -14,7 +14,7 @@ function NavButton({ active, onClick, children }) {
 // Left column: session info and navigation between the tabs.
 export default function Sidebar({ isAdmin, activeTab, onSelect, enrollmentCount }) {
   return (
-    <div className="w-80 flex flex-col gap-6">
+    <div className="w-80 shrink-0 self-start sticky top-24 flex flex-col gap-6">
       <div className="bg-emerald-950/20 border border-emerald-900/40 rounded-2xl p-5 shadow-xl">
         <h2 className="text-sm font-bold text-emerald-400 mb-2">Sessão Ativa</h2>
         <p className="text-xs text-gray-300">

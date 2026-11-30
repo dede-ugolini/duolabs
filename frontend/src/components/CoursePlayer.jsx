@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getCourse, getProgress, submitAnswer } from '../api';
+import { friendlyError } from '../errors';
+import { navigate, routes } from '../router';
 
 function flattenLessons(course) {
   const lessons = [];
@@ -57,7 +59,7 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
         setDone(flat.length > 0 && first < 0);
       } catch (err) {
         if (!active || onSessionExpired?.(err)) return;
-        setLoadError(err.message);
+        setLoadError(friendlyError(err, 'Não foi possível carregar o curso.'));
       } finally {
         if (active) setLoading(false);
       }
@@ -96,7 +98,7 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
       }
     } catch (err) {
       if (onSessionExpired?.(err)) return;
-      setMessage(err.status === 403 ? 'Matricule-se neste curso para responder.' : err.message);
+      setMessage(err.status === 403 ? 'Matricule-se neste curso para responder.' : friendlyError(err, 'Não foi possível enviar a resposta.'));
     } finally {
       setSubmitting(false);
     }
@@ -113,6 +115,27 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
       setIndex(nextIndex);
     }
   };
+
+  // Keyboard: 1-4 picks a choice, Enter checks the answer or continues. The
+  // ref keeps the listener on the latest handlers without re-subscribing.
+  const keys = useRef({});
+  keys.current = { choices, pickChoice, submit, next, result, active: !loading && !done && !loadError };
+  useEffect(() => {
+    const onKey = (e) => {
+      const k = keys.current;
+      if (!k.active || e.ctrlKey || e.metaKey || e.altKey) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= k.choices.length) {
+        k.pickChoice(k.choices[n - 1].ID);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (k.result === 'correct') k.next();
+        else k.submit();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   if (loading) {
     return (
@@ -143,9 +166,17 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
         <p className="text-gray-400 text-sm mb-6">
           {lessons.length} de {lessons.length} lições
         </p>
-        <button onClick={onClose} className={primaryButton}>
-          Voltar aos cursos
-        </button>
+        <div className="flex justify-center gap-3">
+          <button
+            onClick={() => navigate(routes.enrollments)}
+            className="px-6 py-2 rounded-lg text-sm font-semibold text-gray-300 bg-gray-800 hover:bg-gray-700 transition"
+          >
+            Minhas matrículas
+          </button>
+          <button onClick={onClose} className={primaryButton}>
+            Escolher outro curso
+          </button>
+        </div>
       </div>
     );
   }
@@ -172,7 +203,7 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
       <p className="text-xl font-bold text-white mb-6">{lesson.question}</p>
 
       <div className="space-y-3 mb-6">
-        {choices.map((choice) => {
+        {choices.map((choice, i) => {
           const isSelected = selected === choice.ID;
           let tone = 'border-gray-700 bg-gray-950 hover:border-gray-500';
           if (isSelected && result === 'wrong') tone = 'border-red-500 bg-red-950/40';
@@ -183,11 +214,14 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
               key={choice.ID}
               onClick={() => pickChoice(choice.ID)}
               disabled={locked}
-              className={`w-full text-left px-4 py-3 rounded-lg border-2 text-gray-100 transition ${tone} ${
+              className={`w-full flex items-center gap-3 text-left px-4 py-3 rounded-lg border-2 text-gray-100 transition ${tone} ${
                 locked && !isSelected ? 'opacity-50' : ''
               }`}
             >
-              {choice.label}
+              <span className="shrink-0 w-6 h-6 rounded-md border border-gray-700 text-xs text-gray-400 flex items-center justify-center">
+                {i + 1}
+              </span>
+              <span>{choice.label}</span>
             </button>
           );
         })}
@@ -209,7 +243,8 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
         </div>
       )}
 
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-xs text-gray-600">Atalhos: 1–{choices.length} escolhe · Enter confirma</span>
         {result === 'correct' ? (
           <button onClick={next} className={primaryButton}>
             Continuar
