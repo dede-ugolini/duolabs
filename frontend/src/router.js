@@ -6,6 +6,8 @@ export const routes = {
   courses: '#/cursos',
   enrollments: '#/matriculas',
   createCourse: '#/novo-curso',
+  leaderboard: '#/placar',
+  achievements: '#/conquistas',
   play: (courseId) => `#/curso/${courseId}`
 };
 
@@ -16,6 +18,10 @@ export function parseRoute(hash) {
       return { name: 'enrollments' };
     case 'novo-curso':
       return { name: 'createCourse' };
+    case 'placar':
+      return { name: 'leaderboard' };
+    case 'conquistas':
+      return { name: 'achievements' };
     case 'curso': {
       const courseId = Number(id);
       return Number.isInteger(courseId) && courseId > 0 ? { name: 'play', courseId } : { name: 'courses' };

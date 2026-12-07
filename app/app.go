@@ -98,6 +98,7 @@ func NewRouter(db *gorm.DB) *http.ServeMux {
 	users := handler.NewUserHandler(store.NewSQLiteUserStore(db))
 	enrollments := handler.NewEnrollmentHandler(store.NewSQLiteEnrollmentStore(db))
 	progress := handler.NewProgressHandler(store.NewSQLiteProgressStore(db))
+	stats := handler.NewStatsHandler(store.NewSQLiteStatsStore(db))
 
 	mux := http.NewServeMux()
 
@@ -109,6 +110,9 @@ func NewRouter(db *gorm.DB) *http.ServeMux {
 
 	mux.HandleFunc("GET /courses/{id}/progress", handler.AuthMiddleware(progress.CourseProgress))
 	mux.HandleFunc("POST /lessons/{id}/answer", handler.AuthMiddleware(progress.Answer))
+
+	mux.HandleFunc("GET /me/stats", handler.AuthMiddleware(stats.Me))
+	mux.HandleFunc("GET /leaderboard", handler.AuthMiddleware(stats.Leaderboard))
 
 	mux.HandleFunc("POST /register", users.Register)
 	mux.HandleFunc("POST /login", users.Login)

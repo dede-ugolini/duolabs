@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { getCourse, getProgress, submitAnswer } from '../api';
 import { friendlyError } from '../errors';
 import { navigate, routes } from '../router';
+import { LESSON_XP, formatXp } from '../xp';
 
 function flattenLessons(course) {
   const lessons = [];
@@ -38,6 +39,8 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null); // null | 'correct' | 'wrong'
   const [message, setMessage] = useState('');
+  const [gain, setGain] = useState(null); // XP of the last correct answer: { xp, bonus }
+  const [sessionXp, setSessionXp] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -92,6 +95,8 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
       if (data.correct) {
         setResult('correct');
         setCompleted((prev) => new Set(prev).add(lesson.ID));
+        setGain({ xp: data.xp_gained ?? 0, bonus: data.course_completed ? data.course_xp : 0 });
+        setSessionXp((total) => total + (data.xp_gained ?? 0));
         onProgressChange?.();
       } else {
         setResult('wrong');
@@ -109,6 +114,7 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
     setResult(null);
     setSelected(null);
     setMessage('');
+    setGain(null);
     if (nextIndex < 0) {
       setDone(true);
     } else {
@@ -162,16 +168,22 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
     return (
       <div className="w-full py-12 text-center">
         <h2 className="text-2xl font-bold text-emerald-400 mb-2">🎉 Curso concluído!</h2>
-        <p className="text-yellow-400 font-semibold text-lg mb-1">+{course.xp} XP</p>
-        <p className="text-gray-400 text-sm mb-6">
-          {lessons.length} de {lessons.length} lições
+        <p className="text-yellow-400 font-bold text-3xl mb-1 animate-pop">
+          ✨ {formatXp(lessons.length * LESSON_XP + course.xp)} XP
         </p>
+        <p className="text-gray-400 text-sm mb-1">
+          {lessons.length} lições × {LESSON_XP} XP + {formatXp(course.xp)} XP de bônus de conclusão
+        </p>
+        {sessionXp > 0 && (
+          <p className="text-emerald-400 text-sm font-semibold mb-1">+{formatXp(sessionXp)} XP ganhos agora</p>
+        )}
+        <p className="text-gray-500 text-xs mb-6">Veja onde isso te coloca no placar.</p>
         <div className="flex justify-center gap-3">
           <button
-            onClick={() => navigate(routes.enrollments)}
-            className="px-6 py-2 rounded-lg text-sm font-semibold text-gray-300 bg-gray-800 hover:bg-gray-700 transition"
+            onClick={() => navigate(routes.leaderboard)}
+            className="px-6 py-2 rounded-lg text-sm font-semibold text-yellow-300 bg-yellow-950/40 hover:bg-yellow-900/40 border border-yellow-900/60 transition"
           >
-            Minhas matrículas
+            🏆 Ver placar
           </button>
           <button onClick={onClose} className={primaryButton}>
             Escolher outro curso
@@ -189,6 +201,7 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
         </button>
         <h2 className="text-lg font-bold text-white truncate">{course.title}</h2>
         <span className="text-xs text-gray-500 whitespace-nowrap">
+          {sessionXp > 0 && <span className="text-yellow-400 font-semibold mr-2">✨ +{formatXp(sessionXp)} XP</span>}
           {completedCount} de {lessons.length} lições
         </span>
       </div>
@@ -230,6 +243,16 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
       {result === 'correct' && (
         <div className="mb-4 p-3 bg-emerald-950/50 border border-emerald-900/50 rounded-lg text-emerald-400 font-semibold text-center">
           ✅ Correto!
+          {gain?.xp > 0 && (
+            <span key={lesson.ID} className="inline-block ml-3 text-yellow-400 animate-pop">
+              +{gain.xp} XP
+            </span>
+          )}
+          {gain?.bonus > 0 && (
+            <p className="mt-1 text-sm text-yellow-300">
+              🎓 Curso concluído! Bônus de {formatXp(gain.bonus)} XP incluído.
+            </p>
+          )}
         </div>
       )}
       {result === 'wrong' && (
@@ -247,7 +270,7 @@ export default function CoursePlayer({ token, course, onClose, onProgressChange,
         <span className="text-xs text-gray-600">Atalhos: 1–{choices.length} escolhe · Enter confirma</span>
         {result === 'correct' ? (
           <button onClick={next} className={primaryButton}>
-            Continuar
+            {gain?.bonus > 0 ? 'Ver resultado 🎉' : 'Continuar'}
           </button>
         ) : (
           <button

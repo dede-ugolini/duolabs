@@ -79,6 +79,15 @@ export const enroll = (token, courseId) =>
 export const unenroll = (token, enrollmentId) =>
   request(`/enrollments/${enrollmentId}`, { method: 'DELETE', token });
 
+// --- XP, ranking and badges ---
+// `tz` (minutes east of UTC) makes the streak follow the student's own days.
+const tzQuery = () => `tz=${-new Date().getTimezoneOffset()}`;
+
+export const getMyStats = (token) => request(`/me/stats?${tzQuery()}`, { token });
+
+export const getLeaderboard = (token, period) =>
+  request(`/leaderboard?period=${period}&${tzQuery()}`, { token });
+
 // --- Progress ---
 export const getProgress = (token, courseId) =>
   request(`/courses/${courseId}/progress`, { token });

@@ -1,4 +1,5 @@
 import { navigate, routes } from '../router';
+import { courseTotalXp, formatXp } from '../xp';
 
 // "Matrículas" tab. A student only sees (and can cancel) their own
 // enrollments; the admin sees everyone's.
@@ -34,7 +35,7 @@ export default function EnrollmentList({ enrollments, courses, isAdmin, currentU
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-white truncate">{course?.title ?? 'Curso removido'}</p>
                   <p className="text-xs text-gray-500">
-                    {course ? `${course.category} · ${course.lesson_count ?? 0} lições · ${course.xp} XP` : 'Este curso não está mais no catálogo.'}
+                    {course ? `${course.category} · ${course.lesson_count ?? 0} lições · até ${formatXp(courseTotalXp(course))} XP` : 'Este curso não está mais no catálogo.'}
                     {isAdmin && ` · usuário #${en.user_id}`}
                   </p>
                 </div>

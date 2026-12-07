@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from './api';
 import { claimsFromToken, loadToken, saveToken, clearToken } from './auth';
 import { friendlyError } from './errors';
@@ -11,6 +11,8 @@ import CourseList from './components/CourseList';
 import EnrollmentList from './components/EnrollmentList';
 import CoursePlayer from './components/CoursePlayer';
 import CourseEditor from './components/CourseEditor';
+import Leaderboard from './components/Leaderboard';
+import Achievements from './components/Achievements';
 
 const panelButton = 'bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-6 py-2 rounded-lg text-sm transition';
 
@@ -43,6 +45,9 @@ export default function App() {
   const [coursesStatus, setCoursesStatus] = useState('loading'); // 'loading' | 'ready' | 'error'
   const [enrollments, setEnrollments] = useState([]);
   const [enrollingId, setEnrollingId] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [statsError, setStatsError] = useState('');
+  const lastLevel = useRef(null);
 
   // The claims only adapt the UI; the server is what enforces permissions.
   const claims = claimsFromToken(token);
@@ -71,12 +76,38 @@ export default function App() {
     }
   }, [toast]);
 
+  // XP, level, streak and badges. Also announces a level up: it compares with
+  // the level seen on the previous load.
+  const refreshStats = useCallback(async () => {
+    if (!token) return;
+    try {
+      const data = await api.getMyStats(token);
+      if (data.player) {
+        const before = lastLevel.current;
+        lastLevel.current = data.level.number;
+        if (before !== null && data.level.number > before) {
+          toast.success(`🎉 Nível ${data.level.number}! Você agora é ${data.level.title}.`);
+        }
+      }
+      setStats(data);
+      setStatsError('');
+    } catch (err) {
+      // A 401 is handled by the calls that carry the user's actions.
+      setStatsError(friendlyError(err, 'Não foi possível carregar seu progresso.'));
+    }
+  }, [token, toast]);
+
   useEffect(() => {
     if (!token) return;
     refreshCourses();
     refreshEnrollments();
+    refreshStats();
     // Runs on login; the refresh functions are stable.
-  }, [token, refreshCourses, refreshEnrollments]);
+  }, [token, refreshCourses, refreshEnrollments, refreshStats]);
+
+  useEffect(() => {
+    if (route.name === 'achievements') refreshStats();
+  }, [route.name, refreshStats]);
 
   const handleLogin = (newToken, { isNew } = {}) => {
     saveToken(newToken);
@@ -89,6 +120,8 @@ export default function App() {
     clearToken();
     setToken('');
     setEnrollments([]);
+    setStats(null);
+    lastLevel.current = null;
     navigate(routes.courses);
   };
 
@@ -204,7 +237,10 @@ export default function App() {
         token={token}
         course={course}
         onClose={() => navigate(routes.courses)}
-        onProgressChange={refreshEnrollments}
+        onProgressChange={() => {
+          refreshEnrollments();
+          refreshStats();
+        }}
         onSessionExpired={handleSessionExpired}
       />
     );
@@ -214,11 +250,12 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100 flex flex-col font-sans">
-      <Header isAdmin={isAdmin} name={claims.name} onLogout={handleLogout} />
+      <Header isAdmin={isAdmin} name={claims.name} stats={stats} onLogout={handleLogout} />
 
       <div className="flex flex-1 max-w-7xl w-full mx-auto p-6 gap-6">
         <Sidebar
           isAdmin={isAdmin}
+          stats={stats}
           activeTab={activeTab === 'play' ? 'courses' : activeTab}
           onSelect={(tab) => navigate(routes[tab])}
           enrollmentCount={visibleEnrollments.length}
@@ -242,6 +279,19 @@ export default function App() {
           {activeTab === 'createCourse' && <CourseEditor onSubmit={handleCreateCourse} />}
 
           {activeTab === 'play' && renderPlay()}
+
+          {activeTab === 'leaderboard' && (
+            <Leaderboard
+              token={token}
+              currentUserId={claims.user_id}
+              isAdmin={isAdmin}
+              onSessionExpired={handleSessionExpired}
+            />
+          )}
+
+          {activeTab === 'achievements' && (
+            <Achievements stats={stats} error={statsError} onRetry={refreshStats} />
+          )}
 
           {activeTab === 'enrollments' && (
             <EnrollmentList

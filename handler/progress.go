@@ -17,8 +17,8 @@ func NewProgressHandler(s store.ProgressStore) *ProgressHandler {
 	return &ProgressHandler{store: s}
 }
 
-// Answer grades the choice the student picked for a lesson. The response only
-// says whether it was right, never which choice is the correct one.
+// Answer grades the choice the student picked for a lesson. The response says
+// whether it was right and the XP earned, never which choice is the correct one.
 func (h *ProgressHandler) Answer(w http.ResponseWriter, r *http.Request) {
 	userID, ok := currentUser(w, r)
 	if !ok {
@@ -38,7 +38,7 @@ func (h *ProgressHandler) Answer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "choice_id is required", http.StatusBadRequest)
 		return
 	}
-	correct, err := h.store.SubmitAnswer(userID, uint(lessonID), body.ChoiceID)
+	result, err := h.store.SubmitAnswer(userID, uint(lessonID), body.ChoiceID)
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		http.Error(w, "lesson not found", http.StatusNotFound)
@@ -49,7 +49,7 @@ func (h *ProgressHandler) Answer(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		internalError(w, err)
 	default:
-		writeJSON(w, http.StatusOK, map[string]bool{"correct": correct})
+		writeJSON(w, http.StatusOK, result)
 	}
 }
 

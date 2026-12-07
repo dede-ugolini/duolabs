@@ -1,3 +1,5 @@
+import { LESSON_XP, courseTotalXp, formatXp } from '../xp';
+
 const smallButton = 'text-xs px-3 py-1.5 rounded-lg font-semibold transition';
 
 function CourseCard({ course, enrolled, enrolling, isAdmin, onPlay, onEnroll, onDelete }) {
@@ -34,8 +36,11 @@ function CourseCard({ course, enrolled, enrolling, isAdmin, onPlay, onEnroll, on
           <span className="text-xs bg-emerald-950 text-emerald-400 border border-emerald-800 px-2 py-0.5 rounded uppercase font-bold tracking-wider">
             {course.category}
           </span>
-          <span className="text-xs text-yellow-500 font-semibold bg-yellow-950/40 border border-yellow-900/50 px-2 py-0.5 rounded">
-            ✨ {course.xp} XP
+          <span
+            title={`${LESSON_XP} XP por lição + ${formatXp(course.xp)} XP de bônus ao concluir o curso`}
+            className="text-xs text-yellow-500 font-semibold bg-yellow-950/40 border border-yellow-900/50 px-2 py-0.5 rounded"
+          >
+            ✨ até {formatXp(courseTotalXp(course))} XP
           </span>
         </div>
         <h3 className="text-lg font-bold text-white mb-1">{course.title}</h3>

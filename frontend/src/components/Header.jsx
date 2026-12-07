@@ -1,6 +1,8 @@
 import { navigate, routes } from '../router';
+import { formatXp } from '../xp';
+import { LevelBadge } from './gamification';
 
-export default function Header({ isAdmin, name, onLogout }) {
+export default function Header({ isAdmin, name, stats, onLogout }) {
   return (
     <header className="bg-gray-900 border-b border-gray-800 px-6 py-4 flex justify-between items-center shadow-md sticky top-0 z-30">
       <button onClick={() => navigate(routes.courses)} className="flex items-center space-x-3">
@@ -12,6 +14,17 @@ export default function Header({ isAdmin, name, onLogout }) {
         </span>
       </button>
       <div className="flex items-center space-x-3">
+        {!isAdmin && stats?.player && (
+          <button
+            onClick={() => navigate(routes.achievements)}
+            title="Ver meu progresso"
+            className="flex items-center gap-2 bg-gray-950 hover:bg-gray-800 border border-gray-800 rounded-lg px-3 py-1.5 text-xs font-semibold transition"
+          >
+            <LevelBadge level={stats.level.number} />
+            <span className="text-yellow-400">✨ {formatXp(stats.total_xp)} XP</span>
+            <span className={stats.streak > 0 ? 'text-orange-400' : 'text-gray-600'}>🔥 {stats.streak}</span>
+          </button>
+        )}
         <span className="text-sm text-gray-300">
           {name && <span className="font-semibold text-white">{name}</span>}
           {name && ' · '}

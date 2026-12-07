@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"duolabs/game"
 	"duolabs/handler"
 	"duolabs/model"
 	"duolabs/store"
@@ -165,7 +166,7 @@ func TestAnswer_WrongThenRightCompletesCourse(t *testing.T) {
 		t.Fatalf("right answer: expected 200/true, got %d/%v", code, ok)
 	}
 	p := e.progressOf(t, 7)
-	if p.TotalLessons != 2 || p.CompletedLessons != 1 || p.Completed || p.XpEarned != 0 {
+	if p.TotalLessons != 2 || p.CompletedLessons != 1 || p.Completed || p.XpEarned != game.LessonXP {
 		t.Fatalf("after 1 of 2 lessons: %+v", p)
 	}
 
@@ -173,7 +174,7 @@ func TestAnswer_WrongThenRightCompletesCourse(t *testing.T) {
 		t.Fatal("second lesson right answer should be correct")
 	}
 	p = e.progressOf(t, 7)
-	if !p.Completed || p.CompletedLessons != 2 || p.XpEarned != 200 || len(p.CompletedLessonIDs) != 2 {
+	if !p.Completed || p.CompletedLessons != 2 || p.XpEarned != 2*game.LessonXP+200 || p.CourseXp != 200 || len(p.CompletedLessonIDs) != 2 {
 		t.Fatalf("after all lessons: %+v", p)
 	}
 }

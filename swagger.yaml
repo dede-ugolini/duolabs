@@ -227,6 +227,56 @@ paths:
         "404":
           description: lesson not found
 
+  /me/stats:
+    get:
+      summary: XP, level, streak, rank and badges of the authenticated user
+      description: XP is derived from the answers - 20 XP per lesson answered correctly for the first time, plus the course xp when every lesson of the course is done.
+      operationId: getMyStats
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tz
+          in: query
+          description: Minutes east of UTC (e.g. -180 for Brazil), so streak days follow the user's clock. Default 0.
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The user's stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserStats"
+        "401":
+          description: unauthorized
+
+  /leaderboard:
+    get:
+      summary: Top students by XP
+      operationId: getLeaderboard
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          description: "week = last 7 days, all = every time (default)"
+          schema:
+            type: string
+            enum: [week, all]
+        - name: tz
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Top 20 plus the caller's own row
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Leaderboard"
+        "401":
+          description: unauthorized
+
   /enrollments:
     get:
       summary: List all enrollments
@@ -488,7 +538,10 @@ components:
           type: boolean
         xp_earned:
           type: integer
-          description: The course xp once every lesson is completed, otherwise 0
+          description: XP earned in this course so far - 20 per completed lesson plus the course xp once every lesson is completed
+        course_xp:
+          type: integer
+          description: Completion bonus of the course
         completed_lesson_ids:
           type: array
           items:
@@ -504,6 +557,128 @@ components:
       properties:
         correct:
           type: boolean
+        xp_gained:
+          type: integer
+          description: XP this answer paid. Only the first correct answer of a lesson pays (20), plus the course bonus when it completes the course; otherwise 0
+        course_completed:
+          type: boolean
+          description: True when this answer completed the course
+        course_xp:
+          type: integer
+          description: The course completion bonus (0 unless course_completed)
+    Level:
+      type: object
+      properties:
+        number:
+          type: integer
+        title:
+          type: string
+        xp_into_level:
+          type: integer
+        xp_for_level:
+          type: integer
+        xp_to_next:
+          type: integer
+        progress:
+          type: number
+          description: 0..1 progress toward the next level
+    Badge:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        icon:
+          type: string
+        target:
+          type: integer
+        progress:
+          type: integer
+        earned:
+          type: boolean
+    UserStats:
+      type: object
+      properties:
+        user_id:
+          type: integer
+        name:
+          type: string
+        player:
+          type: boolean
+          description: False for admins, who do not earn XP or appear on the leaderboard
+        total_xp:
+          type: integer
+        week_xp:
+          type: integer
+          description: XP earned in the last 7 days
+        level:
+          $ref: "#/components/schemas/Level"
+        lessons:
+          type: integer
+        courses:
+          type: integer
+        streak:
+          type: integer
+          description: Consecutive days with a correct answer (still alive if the last one was yesterday)
+        longest_streak:
+          type: integer
+        active_today:
+          type: boolean
+        rank:
+          type: integer
+          description: Position on the all-time leaderboard, 0 when unranked
+        week_rank:
+          type: integer
+        badges_earned:
+          type: integer
+        badges:
+          type: array
+          items:
+            $ref: "#/components/schemas/Badge"
+    LeaderboardEntry:
+      type: object
+      properties:
+        rank:
+          type: integer
+          description: Equal XP shares a rank
+        user_id:
+          type: integer
+        name:
+          type: string
+        xp:
+          type: integer
+        level:
+          type: integer
+        title:
+          type: string
+        courses:
+          type: integer
+        lessons:
+          type: integer
+        streak:
+          type: integer
+    Leaderboard:
+      type: object
+      properties:
+        period:
+          type: string
+          enum: [week, all]
+        total:
+          type: integer
+          description: How many students have XP in the period
+        entries:
+          type: array
+          description: Top 20
+          items:
+            $ref: "#/components/schemas/LeaderboardEntry"
+        me:
+          nullable: true
+          description: The caller's own row (null when the caller has no XP in the period or is an admin)
+          allOf:
+            - $ref: "#/components/schemas/LeaderboardEntry"
     Choice:
       type: object
       required: [label]
